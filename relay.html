@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>clip relay</title>
+<script>
+// Tiny same-site relay: a youtube.com tab and a studio.youtube.com tab both embed this page.
+// One stores a Blob, the other reads it. Third-party storage is partitioned per top-level site,
+// so only parents on the same site (youtube.com) share it.
+const ALLOWED=['https://www.youtube.com','https://studio.youtube.com','https://m.youtube.com'];
+function db(){return new Promise((res,rej)=>{const r=indexedDB.open('kdrelay',1);r.onupgradeneeded=()=>r.result.createObjectStore('b');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function op(mode,fn){const d=await db();return new Promise((res,rej)=>{const t=d.transaction('b',mode);const q=fn(t.objectStore('b'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);});}
+addEventListener('message',async e=>{
+  if(!ALLOWED.includes(e.origin))return;
+  const m=e.data||{};
+  try{
+    if(m.cmd==='put'){await op('readwrite',s=>s.put(m.blob,m.key));e.source.postMessage({id:m.id,ok:true},e.origin);}
+    else if(m.cmd==='get'){const b=await op('readonly',s=>s.get(m.key));e.source.postMessage({id:m.id,ok:!!b,blob:b},e.origin);}
+    else if(m.cmd==='del'){await op('readwrite',s=>s.delete(m.key));e.source.postMessage({id:m.id,ok:true},e.origin);}
+    else if(m.cmd==='keys'){const k=await op('readonly',s=>s.getAllKeys());e.source.postMessage({id:m.id,ok:true,keys:k},e.origin);}
+  }catch(err){e.source.postMessage({id:m.id,ok:false,err:String(err)},e.origin);}
+});
+parent.postMessage({kdrelay:'ready'},'*');
+</script>
